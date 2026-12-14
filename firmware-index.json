@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0",
-  "generatedAt": "2026-12-13T15:25:28.627Z",
+  "generatedAt": "2026-12-14T00:14:23.894Z",
   "product": {
     "id": "everything-presence-lite",
     "displayName": "Everything Presence Lite",
@@ -10,7 +10,7 @@
     {
       "version": "2026.11.0",
       "channel": "stable",
-      "releaseDate": "2026-12-13",
+      "releaseDate": "2026-12-14",
       "releaseNotes": "",
       "minPreviousVersion": "1.0.0",
       "variants": [
