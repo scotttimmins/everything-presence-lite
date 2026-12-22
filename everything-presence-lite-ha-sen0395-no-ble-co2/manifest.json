@@ -2,7 +2,7 @@
   "chipFamily": "ESP32",
   "ota": {
     "path": "everything-presence-lite-esp32.ota.bin",
-    "md5": "7a55f4c040afa1f12ef249c196ae6c4f"
+    "md5": "1765426e437c4cb3c1738b8b69bc7e23"
   },
   "parts": [
     {
