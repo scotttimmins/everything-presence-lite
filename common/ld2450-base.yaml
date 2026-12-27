@@ -369,6 +369,32 @@ number:
     initial_value: 0
     icon: "mdi:angle-acute"
     entity_category: config
+  - platform: template
+    name: "Installation Height"
+    id: installation_height_ui
+    unit_of_measurement: "cm"
+    min_value: 0
+    max_value: 300
+    step: 1
+    update_interval: never
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    icon: "mdi:arrow-expand-vertical"
+    entity_category: config
+  - platform: template
+    name: "Target Height"
+    id: target_height_ui
+    unit_of_measurement: "cm"
+    min_value: 0
+    max_value: 200
+    step: 1
+    update_interval: never
+    optimistic: true
+    restore_value: true
+    initial_value: 100
+    icon: "mdi:human-male-height"
+    entity_category: config
 
   - platform: template
     name: "Exit Threshold Pct"
@@ -1058,6 +1084,12 @@ uart:
           float max_distance = float(id(distance).state) * 10;
           float installation_angle_x = id(installation_angle_ui).state * DEGREES_TO_RADIANS;
           float installation_angle_y = id(installation_angle_y_ui).state * DEGREES_TO_RADIANS;
+          // Height correction: the radar measures the straight-line range to the body, so the
+          // forward distance includes the drop from the sensor to the body's reflecting height.
+          // Tilt turns about the lateral axis, so x is unaffected; y on the floor plane is
+          // sqrt(y^2 - drop^2). Installation Height 0 keeps the Installation Angle Vertical scaling.
+          float height_drop = (id(installation_height_ui).state - id(target_height_ui).state) * 10;
+          bool use_height = id(installation_height_ui).state > 0 && height_drop > 0;
 
           static unsigned long assumed_present_until = 0;
           static bool prev_detected[3] = {false,false,false};
@@ -1072,6 +1104,14 @@ uart:
             if (py < 0) py += MIN_INT16_VAL;
             else py = -py;
             return py;
+          };
+          // Projects forward y onto the floor plane; a target nearer than the drop maps to 0.
+          auto project_y = [&](int16_t py) -> int16_t {
+            if (use_height) {
+              float sq = float(py) * py - height_drop * height_drop;
+              return sq > 0 ? int16_t(sqrt(sq)) : 0;
+            }
+            return py * cos(installation_angle_y);
           };
 
 
@@ -1122,7 +1162,7 @@ uart:
               if (update_entities && id(extra_entities) >= 4) {
                 p1_angle = atan2(p1_y, p1_x);
               }
-              p1_y = p1_y * cos(installation_angle_y);
+              p1_y = project_y(p1_y);
               if (installation_angle_x != 0) {
                 float rx = p1_x * cos(installation_angle_x) + p1_y * sin(installation_angle_x);
                 float ry = p1_y * cos(installation_angle_x) - p1_x * sin(installation_angle_x);
@@ -1276,7 +1316,7 @@ uart:
               if (update_entities && id(extra_entities) >= 4) {
                 p2_angle = atan2(p2_y, p2_x);
               }
-              p2_y = p2_y * cos(installation_angle_y);
+              p2_y = project_y(p2_y);
               if (installation_angle_x != 0) {
                 float rx = p2_x * cos(installation_angle_x) + p2_y * sin(installation_angle_x);
                 float ry = p2_y * cos(installation_angle_x) - p2_x * sin(installation_angle_x);
@@ -1398,7 +1438,7 @@ uart:
               if (update_entities && id(extra_entities) >= 4) {
                 p3_angle = atan2(p3_y, p3_x);
               }
-              p3_y = p3_y * cos(installation_angle_y);
+              p3_y = project_y(p3_y);
               if (installation_angle_x != 0) {
                 float rx = p3_x * cos(installation_angle_x) + p3_y * sin(installation_angle_x);
                 float ry = p3_y * cos(installation_angle_x) - p3_x * sin(installation_angle_x);
