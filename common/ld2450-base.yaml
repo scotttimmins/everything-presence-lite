@@ -2,7 +2,6 @@ esphome:
   on_boot: 
     priority: -100
     then:
-      - button.press: get_mmwave_firmware
       - text_sensor.template.publish:
           id: entry_exit_last_decision
           state: "Idle"
@@ -21,6 +20,14 @@ esphome:
       - binary_sensor.template.publish:
           id: zone4_occupancy
           state: false
+      # Keep the radar's Bluetooth off at every boot. The delay lets the ld2450
+      # component restart the radar and read its Bluetooth state first.
+      - delay: 5s
+      - if:
+          condition:
+            switch.is_on: bluetooth_switch
+          then:
+            - switch.turn_off: bluetooth_switch
 globals:
   - id: mmwave_update_time
     type: unsigned long
@@ -127,11 +134,13 @@ interval:
           }
 
 text_sensor:
-  - platform: template
-    disabled_by_default: True
-    name: "mmWave Firmware"
-    id: "firmware_version"
-    entity_category: diagnostic
+  - platform: ld2450
+    ld2450_id: ld2450_radar
+    version:
+      disabled_by_default: True
+      name: "mmWave Firmware"
+      id: "firmware_version"
+      entity_category: diagnostic
   - platform: template
     name: "Entry Exit Last Decision"
     id: entry_exit_last_decision
@@ -144,106 +153,27 @@ text_sensor:
     disabled_by_default: true
 
 button:
-  - platform: template
-    id: get_mmwave_firmware
-    internal: True
-    entity_category: config
-    disabled_by_default: True
-    on_press: 
-      then:
-      - switch.turn_on: mmwave_configuration
-      - delay: 1s
-      - uart.write:
-          id: uart_bus
-          data: [0xFD, 0xFC, 0xFB, 0xFA, 0x02, 0x00, 0xA0, 0x00, 0x04, 0x03, 0x02, 0x01]
-      - lambda: |-
-          uint8_t response[20];
-          if (id(uart_bus).read_array(response, 20)) {
-            int firmware_major = response[13];
-            int firmware_minor = response[12];
-            char firmware_version_str[32];
-            sprintf(firmware_version_str, "V%d.%02d", firmware_major, firmware_minor);
-            id(firmware_version).publish_state(std::string(firmware_version_str));
-          } else {
-            id(firmware_version).publish_state("Unknown");
-          }
-      - switch.turn_off: mmwave_configuration
-      - delay: 1s
-  - platform: template
-    name: "Reboot mmWave Sensor"
-    id: reboot_mmwave_sensor
-    disabled_by_default: True
-    entity_category: config
-    on_press:
-      then:
-      - switch.turn_on: mmwave_configuration
-      - delay: 1s  
-      - uart.write:
-          id: uart_bus
-          data: [0xFD, 0xFC, 0xFB, 0xFA, 0x02, 0x00, 0xA3, 0x00, 0x04, 0x03, 0x02, 0x01]
-  - platform: template
-    name: "Factory Reset mmWave Sensor"
-    id: factory_reset_mmwave_sensor
-    disabled_by_default: True
-    entity_category: config
-    on_press:
-      then:
-      - logger.log: "Performing Factory Reset"
-      - switch.turn_on: mmwave_configuration
-      - delay: 2s
-      - uart.write:
-          id: uart_bus
-          data: [0xFD, 0xFC, 0xFB, 0xFA, 0x02, 0x00, 0xA2, 0x00, 0x04, 0x03, 0x02, 0x01]
-      - delay: 2s
-      - switch.turn_off: mmwave_configuration
-      - delay: 2s
-      - button.press: reboot_mmwave_sensor
+  - platform: ld2450
+    ld2450_id: ld2450_radar
+    restart:
+      name: "Reboot mmWave Sensor"
+      id: reboot_mmwave_sensor
+      disabled_by_default: True
+      entity_category: config
+    factory_reset:
+      name: "Factory Reset mmWave Sensor"
+      id: factory_reset_mmwave_sensor
+      disabled_by_default: True
+      entity_category: config
 
 switch:
-  - platform: template
-    name: "mmWave Configuration Mode"
-    id: mmwave_configuration
-    disabled_by_default: True
-    internal: True
-    entity_category: config
-    optimistic: true
-    restore_mode: DISABLED
-    turn_on_action:
-      - uart.write:
-          id: uart_bus
-          data: [0xFD, 0xFC, 0xFB, 0xFA, 0x04, 0x00, 0xFF, 0x00, 0x01, 0x00, 0x04, 0x03, 0x02, 0x01]
-    turn_off_action:
-      - uart.write:
-          id: uart_bus
-          data: [0xFD, 0xFC, 0xFB, 0xFA, 0x02, 0x00, 0xFE, 0x00, 0x04, 0x03, 0x02, 0x01]
-
-  - platform: template
-    name: "mmWave Bluetooth"
-    id: bluetooth_switch
-    optimistic: true
-    disabled_by_default: True
-    entity_category: config
-    turn_on_action:
-      - switch.turn_on: mmwave_configuration
-      - delay: 2s
-      - uart.write:
-          id: uart_bus
-          data: [0xFD, 0xFC, 0xFB, 0xFA, 0x04, 0x00, 0xA4, 0x00, 0x01, 0x00, 0x04, 0x03, 0x02, 0x01]  # Turn on Bluetooth
-      - delay: 2s
-      - button.press: reboot_mmwave_sensor  # Reboot after enabling Bluetooth
-      - delay: 2s
-      - switch.turn_off: mmwave_configuration
-
-    turn_off_action:
-      - switch.turn_on: mmwave_configuration
-      - delay: 2s
-      - uart.write:
-          id: uart_bus
-          data: [0xFD, 0xFC, 0xFB, 0xFA, 0x04, 0x00, 0xA4, 0x00, 0x00, 0x00, 0x04, 0x03, 0x02, 0x01]  # Turn off Bluetooth
-      - delay: 2s
-      - button.press: reboot_mmwave_sensor  # Reboot after enabling Bluetooth
-      - delay: 2s
-      - switch.turn_off: mmwave_configuration
+  - platform: ld2450
+    ld2450_id: ld2450_radar
+    bluetooth:
+      name: "mmWave Bluetooth"
+      id: bluetooth_switch
+      disabled_by_default: True
+      entity_category: config
 
   - platform: template
     name: "Stale Target Reset"
@@ -484,6 +414,61 @@ number:
     entity_category: config
 
 sensor:
+  # Raw radar values, read by the ld2450 on_data lambda. The default filters
+  # throttle to 1s, so they are cleared to get every frame.
+  - platform: ld2450
+    ld2450_id: ld2450_radar
+    target_1:
+      x:
+        id: raw_target1_x
+        internal: true
+        filters: []
+      y:
+        id: raw_target1_y
+        internal: true
+        filters: []
+      speed:
+        id: raw_target1_speed
+        internal: true
+        filters: []
+      resolution:
+        id: raw_target1_resolution
+        internal: true
+        filters: []
+    target_2:
+      x:
+        id: raw_target2_x
+        internal: true
+        filters: []
+      y:
+        id: raw_target2_y
+        internal: true
+        filters: []
+      speed:
+        id: raw_target2_speed
+        internal: true
+        filters: []
+      resolution:
+        id: raw_target2_resolution
+        internal: true
+        filters: []
+    target_3:
+      x:
+        id: raw_target3_x
+        internal: true
+        filters: []
+      y:
+        id: raw_target3_y
+        internal: true
+        filters: []
+      speed:
+        id: raw_target3_speed
+        internal: true
+        filters: []
+      resolution:
+        id: raw_target3_resolution
+        internal: true
+        filters: []
   - platform: template
     name: "Assumed Present Remaining"
     id: assumed_present_remaining_s
@@ -1050,23 +1035,17 @@ uart:
   parity: NONE
   stop_bits: 1
   data_bits: 8
-  debug:
-    direction: BOTH
-    dummy_receiver: True
-    after:
-      delimiter: [0X55, 0XCC]
-    sequence:
-      # - lambda: UARTDebug::log_hex(direction, bytes, ' ');
+
+ld2450:
+  id: ld2450_radar
+  uart_id: uart_bus
+  on_data:
+    then:
       - lambda: |-
           if ((millis() - id(mmwave_update_time)) <= id(mmwave_update_interval)) { 
             return;
           };
           id(mmwave_update_time) = millis();
-
-          if (bytes.size() != 30) {
-            ESP_LOGW("LD2450", "Expected 30 bytes but received %hu!", bytes.size());
-            return;
-          }
 
           bool update_entities = false;
           if(id(extra_entities) != 0) {
@@ -1079,7 +1058,6 @@ uart:
 
           const static float RADIANS_TO_DEGREES = 180.0 / 3.14159265358979323846;
           const static float DEGREES_TO_RADIANS = 3.14159265358979323846 / 180.0;
-          const static int16_t MIN_INT16_VAL = -32768;
 
           float max_distance = float(id(distance).state) * 10;
           float installation_angle_x = id(installation_angle_ui).state * DEGREES_TO_RADIANS;
@@ -1094,17 +1072,7 @@ uart:
           static unsigned long assumed_present_until = 0;
           static bool prev_detected[3] = {false,false,false};
 
-          auto get_x_position = [](int16_t px, bool im) -> int16_t {
-            if (px < 0) px += MIN_INT16_VAL;
-            else px = -px;
-            if (im) px = -px;
-            return px;
-          };
-          auto get_y_position = [](int16_t py) -> int16_t {
-            if (py < 0) py += MIN_INT16_VAL;
-            else py = -py;
-            return py;
-          };
+          const int x_sign = id(inverse_mounting).state ? -1 : 1;
           // Projects forward y onto the floor plane. A target nearer than the drop maps to 1, not 0,
           // because (0, 0) is read downstream as "no target".
           auto project_y = [&](int16_t py) -> int16_t {
@@ -1141,19 +1109,20 @@ uart:
           int occupancy_mask_1_count = 0;
           int occupancy_mask_2_count = 0;
 
-          bool p1_detected = *((uint16_t *)(&bytes[10])) != 0;
-          bool p2_detected = *((uint16_t *)(&bytes[18])) != 0;
-          bool p3_detected = *((uint16_t *)(&bytes[26])) != 0;
+          // The ld2450 component publishes NAN for an absent target
+          bool p1_detected = !std::isnan(id(raw_target1_x).state);
+          bool p2_detected = !std::isnan(id(raw_target2_x).state);
+          bool p3_detected = !std::isnan(id(raw_target3_x).state);
           bool target_masked = false;
 
           // Stale Target Reset: remember target 1's raw position as reported by the
           // radar; the reset decision is made after range / exclusion filtering below.
-          const uint16_t t1_raw_x_now = *((uint16_t *)(&bytes[4]));
-          const uint16_t t1_raw_y_now = *((uint16_t *)(&bytes[6]));
+          const int16_t t1_raw_x_now = p1_detected ? id(raw_target1_x).state : 0;
+          const int16_t t1_raw_y_now = p1_detected ? id(raw_target1_y).state : 0;
 
           if (p1_detected) {
-            int16_t p1_x = get_x_position(*((int16_t *)(&bytes[4])), id(inverse_mounting).state);
-            int16_t p1_y = get_y_position(*((int16_t *)(&bytes[6])));
+            int16_t p1_x = id(raw_target1_x).state * x_sign;
+            int16_t p1_y = id(raw_target1_y).state;
             float p1_distance = sqrt(p1_x * p1_x + p1_y * p1_y);
 
             if (p1_distance > max_distance) {
@@ -1200,11 +1169,8 @@ uart:
                 switch (id(extra_entities)) {
                   case 5:
                     {
-                      uint16_t p1_resolution = *((uint16_t *)(&bytes[10]));
-                      int16_t p1_speed = *((int16_t *)(&bytes[8]));
-                      if (p1_speed < 0) p1_speed += MIN_INT16_VAL;
-                      else p1_speed = -p1_speed;
-                      float p1_speed_float = p1_speed / 100.0;
+                      uint16_t p1_resolution = id(raw_target1_resolution).state;
+                      float p1_speed_float = id(raw_target1_speed).state / 1000.0;  // mm/s to m/s
 
                       if (id(target1_speed).state != p1_speed_float) {
                         id(target1_speed).publish_state(p1_speed_float);
@@ -1250,7 +1216,7 @@ uart:
           // reported at exactly the same raw position for longer than the timeout
           // is reset once, until it moves, disappears or is filtered.
           {
-            static uint16_t t1_raw_x = 0, t1_raw_y = 0;
+            static int16_t t1_raw_x = 0, t1_raw_y = 0;
             const bool eligible = p1_detected;
             if (!eligible || !id(target1_reset_eligible) || t1_raw_x_now != t1_raw_x || t1_raw_y_now != t1_raw_y) {
               id(target1_last_update) = millis();
@@ -1306,8 +1272,8 @@ uart:
           target_masked = false;
 
           if (p2_detected) {
-            int16_t p2_x = get_x_position(*((int16_t *)(&bytes[12])), id(inverse_mounting).state);
-            int16_t p2_y = get_y_position(*((int16_t *)(&bytes[14])));
+            int16_t p2_x = id(raw_target2_x).state * x_sign;
+            int16_t p2_y = id(raw_target2_y).state;
             float p2_distance = sqrt(p2_x * p2_x + p2_y * p2_y);
 
             if (p2_distance > max_distance) {
@@ -1342,11 +1308,8 @@ uart:
                 switch (id(extra_entities)) {
                   case 5:
                     {
-                      uint16_t p2_resolution = *((uint16_t *)(&bytes[18]));
-                      int16_t p2_speed = *((int16_t *)(&bytes[16]));
-                      if (p2_speed < 0) p2_speed += MIN_INT16_VAL;
-                      else p2_speed = -p2_speed;
-                      float p2_speed_float = p2_speed / 100.0;
+                      uint16_t p2_resolution = id(raw_target2_resolution).state;
+                      float p2_speed_float = id(raw_target2_speed).state / 1000.0;  // mm/s to m/s
 
                       if (id(target2_speed).state != p2_speed_float) {
                         id(target2_speed).publish_state(p2_speed_float);
@@ -1428,8 +1391,8 @@ uart:
           target_masked = false;
 
           if (p3_detected) {
-            int16_t p3_x = get_x_position(*((int16_t *)(&bytes[20])), id(inverse_mounting).state);
-            int16_t p3_y = get_y_position(*((int16_t *)(&bytes[22])));
+            int16_t p3_x = id(raw_target3_x).state * x_sign;
+            int16_t p3_y = id(raw_target3_y).state;
             float p3_distance = sqrt(p3_x * p3_x + p3_y * p3_y);
 
             if (p3_distance > max_distance) {
@@ -1464,11 +1427,8 @@ uart:
                 switch (id(extra_entities)) {
                   case 5:
                     {
-                      uint16_t p3_resolution = *((uint16_t *)(&bytes[26]));
-                      int16_t p3_speed = *((int16_t *)(&bytes[24]));
-                      if (p3_speed < 0) p3_speed += MIN_INT16_VAL;
-                      else p3_speed = -p3_speed;
-                      float p3_speed_float = p3_speed / 100.0;
+                      uint16_t p3_resolution = id(raw_target3_resolution).state;
+                      float p3_speed_float = id(raw_target3_speed).state / 1000.0;  // mm/s to m/s
 
                       if (id(target3_speed).state != p3_speed_float) {
                         id(target3_speed).publish_state(p3_speed_float);
