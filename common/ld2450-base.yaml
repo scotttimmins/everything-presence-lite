@@ -1105,11 +1105,12 @@ uart:
             else py = -py;
             return py;
           };
-          // Projects forward y onto the floor plane; a target nearer than the drop maps to 0.
+          // Projects forward y onto the floor plane. A target nearer than the drop maps to 1, not 0,
+          // because (0, 0) is read downstream as "no target".
           auto project_y = [&](int16_t py) -> int16_t {
             if (use_height) {
               float sq = float(py) * py - height_drop * height_drop;
-              return sq > 0 ? int16_t(sqrt(sq)) : 0;
+              return sq >= 1 ? int16_t(sqrt(sq)) : 1;
             }
             return py * cos(installation_angle_y);
           };
